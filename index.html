@@ -1,0 +1,577 @@
+<script type="text/javascript">
+  var gk_isXlsx = false;
+  var gk_xlsxFileLookup = {};
+  var gk_fileData = {};
+  function filledCell(cell) {
+    return cell !== '' && cell != null;
+  }
+  function loadFileData(filename) {
+    if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+      try {
+        var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+        var firstSheetName = workbook.SheetNames[0];
+        var worksheet = workbook.Sheets[firstSheetName];
+
+        // Convert sheet to JSON to filter blank rows
+        var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+        // Filter out blank rows (rows where all cells are empty, null, or undefined)
+        var filteredData = jsonData.filter(row => row.some(filledCell));
+
+        // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+        var headerRowIndex = filteredData.findIndex((row, index) =>
+          row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+        );
+        // Fallback
+        if (headerRowIndex === -1 || headerRowIndex > 25) {
+          headerRowIndex = 0;
+        }
+
+        // Convert filtered JSON back to CSV
+        var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+        csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+        return csv;
+      } catch (e) {
+        console.error(e);
+        return "";
+      }
+    }
+    return gk_fileData[filename] || "";
+  }
+</script>
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Portfolio</title>
+  <!-- Tailwind CSS CDN -->
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+  <!-- AOS CDN -->
+  <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
+  <!-- Google Fonts: Poppins -->
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+
+</head>
+
+<body>
+  <div id="root"></div>
+  <!-- React and ReactDOM -->
+  <script src="https://cdn.jsdelivr.net/npm/react@17.0.2/umd/react.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@17.0.2/umd/react-dom.production.min.js"></script>
+  <!-- Babel for JSX -->
+  <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.18.9/babel.min.js"></script>
+  <!-- GSAP CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.9.1/gsap.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.9.1/ScrollTrigger.min.js"></script>
+  <!-- AOS CDN -->
+  <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
+  <!-- Particles.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/particles.js@2.0.0/particles.min.js"></script>
+
+  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
+
+  <script type="text/babel">
+    const { useEffect, useState, useRef } = React;
+
+    // Custom CSS as a styled component equivalent
+    const styles = `
+      body {
+        font-family: 'Poppins', sans-serif;
+        scroll-behavior: smooth;
+        overflow-x: hidden;
+        transition: background-color 0.5s, color 0.5s;
+      }
+      body.dark-mode {
+        background-color: #1a202c;
+        color: #e2e8f0;
+      }
+      body.dark-mode .bg-white {
+        background-color: #2d3748;
+      }
+      body.dark-mode .bg-gray-100 {
+        background-color: #4a5568;
+      }
+      body.dark-mode .text-gray-800 {
+        color: #e2e8f0;
+      }
+      body.dark-mode .project-card {
+        background-color: #2d3748;
+      }
+      .btn-primary {
+        position: relative;
+        overflow: hidden;
+        transition: all 0.4s ease;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        background: linear-gradient(45deg, #3b82f6, #a855f7);
+        border: none;
+      }
+      .btn-primary::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: -100%;
+        width: 100%;
+        height: 100%;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
+        transition: 0.6s;
+      }
+      .btn-primary:hover::before {
+        left: 100%;
+      }
+      .btn-primary:hover {
+        transform: translateY(-5px) rotateX(10deg);
+        box-shadow: 0 15px 30px rgba(59, 130, 246, 0.5), 0 0 30px rgba(168, 85, 247, 0.5);
+      }
+      .btn-primary::after {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 300%;
+        height: 300%;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 50%;
+        transform: translate(-50%, -50%) scale(0);
+        transition: transform 0.5s;
+      }
+      .btn-primary:active::after {
+        transform: translate(-50%, -50%) scale(1);
+        opacity: 0;
+      }
+      .parallax-bg {
+        background-attachment: fixed;
+        background-position: center;
+        background-repeat: no-repeat;
+        background-size: cover;
+        position: relative;
+      }
+      .skill-bar {
+        height: 10px;
+        background: linear-gradient(90deg, #3b82f6, #a855f7);
+        border-radius: 5px;
+        transform-origin: left;
+      }
+      .project-card {
+        transition: transform 0.5s ease, box-shadow 0.5s ease;
+        transform-style: preserve-3d;
+      }
+      .project-card:hover {
+        transform: translateY(-15px) rotateY(10deg) rotateX(5deg);
+        box-shadow: 0 25px 50px rgba(0, 0, 0, 0.3);
+      }
+      body {
+        cursor: none;
+      }
+      .custom-cursor {
+        position: fixed;
+        width: 15px;
+        height: 15px;
+        border: 2px solid #3b82f6;
+        border-radius: 50%;
+        pointer-events: none;
+        transform: translate(-50%, -50%);
+        transition: width 0.3s, height 0.3s, background 0.3s;
+        z-index: 9999;
+      }
+      .custom-cursor.hover {
+        width: 30px;
+        height: 30px;
+        background: radial-gradient(circle, rgba(59, 130, 246, 0.3), transparent);
+      }
+      #preloader {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: #1a202c;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 99999;
+        transition: opacity 0.5s;
+      }
+      #preloader.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .loader {
+        width: 60px;
+        height: 60px;
+        border: 5px solid #3b82f6;
+        border-top-color: #a855f7;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+      .theme-toggle {
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        z-index: 1000;
+      }
+    `;
+
+    // Inject styles
+    const styleSheet = document.createElement("style");
+    styleSheet.innerText = styles;
+    document.head.appendChild(styleSheet);
+
+    // Preloader Component
+    const Preloader = () => {
+      const [hidden, setHidden] = useState(false);
+      useEffect(() => {
+        setTimeout(() => setHidden(true), 1000);
+      }, []);
+      return (
+        <div id="preloader" className={hidden ? 'hidden' : ''}>
+          <div className="loader"></div>
+        </div>
+      );
+    };
+
+    // Custom Cursor Component
+    const CustomCursor = () => {
+      const cursorRef = useRef(null);
+      useEffect(() => {
+        const cursor = cursorRef.current;
+        const moveCursor = (e) => {
+          gsap.to(cursor, { left: e.clientX, top: e.clientY, duration: 0.1 });
+        };
+        document.addEventListener('mousemove', moveCursor);
+        document.querySelectorAll('a, button').forEach(el => {
+          el.addEventListener('mouseenter', () => cursor.classList.add('hover'));
+          el.addEventListener('mouseleave', () => cursor.classList.remove('hover'));
+        });
+        return () => document.removeEventListener('mousemove', moveCursor);
+      }, []);
+      return <div className="custom-cursor" ref={cursorRef}></div>;
+    };
+
+    // Navbar Component
+    const Navbar = () => {
+      const navRef = useRef(null);
+      useEffect(() => {
+        gsap.to(navRef.current, {
+          height: "3.5rem",
+          background: "rgba(255,255,255,0.95)",
+          duration: 0.5,
+          scrollTrigger: {
+            trigger: "#home",
+            start: "top top",
+            scrub: true,
+          }
+        });
+      }, []);
+      return (
+        <nav id="navbar" ref={navRef} className="bg-white shadow-md fixed w-full z-20 transition-all duration-300">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex justify-between h-16 items-center">
+              <h1 className="text-3xl font-bold text-blue-600">Syed Ayan</h1>
+              <div className="flex space-x-6">
+                <a href="#home" className="text-gray-600 hover:text-blue-500 transition-colors">Home</a>
+                <a href="#about" className="text-gray-600 hover:text-blue-500 transition-colors">About</a>
+                <a href="#skills" className="text-gray-600 hover:text-blue-500 transition-colors">Skills</a>
+                <a href="#projects" className="text-gray-600 hover:text-blue-500 transition-colors">Projects</a>
+                <a href="#contact" className="text-gray-600 hover:text-blue-500 transition-colors">Contact</a>
+              </div>
+            </div>
+          </div>
+        </nav>
+      );
+    };
+
+    // Theme Toggle Component
+    const ThemeToggle = () => {
+      const [isDark, setIsDark] = useState(false);
+      const toggleTheme = () => {
+        setIsDark(!isDark);
+        document.body.classList.toggle('dark-mode');
+      };
+      return (
+        <button className="theme-toggle btn-primary text-white p-2 rounded-full" onClick={toggleTheme}>
+          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+        </button>
+      );
+    };
+
+    // Hero Component
+    const Hero = () => {
+      useEffect(() => {
+        particlesJS('particles-js', {
+          particles: {
+            number: { value: 80, density: { enable: true, value_area: 800 } },
+            color: { value: '#3b82f6' },
+            shape: { type: 'circle' },
+            opacity: { value: 0.5, random: true },
+            size: { value: 3, random: true },
+            line_linked: { enable: true, distance: 150, color: '#3b82f6', opacity: 0.4, width: 1 },
+            move: { enable: true, speed: 2, direction: 'none', random: false, straight: false, out_mode: 'out' }
+          },
+          interactivity: {
+            detect_on: 'canvas',
+            events: { onhover: { enable: true, mode: 'grab' }, onclick: { enable: true, mode: 'push' }, resize: true },
+            modes: { grab: { distance: 200, line_linked: { opacity: 1 } }, push: { particles_nb: 4 } }
+          },
+          retina_detect: true
+        });
+      }, []);
+      return (
+        <section id="home" className="min-h-screen flex items-center justify-center relative overflow-hidden">
+          <div id="particles-js" className="absolute inset-0 z-0"></div>
+          <div className="text-center bg-white bg-opacity-90 p-12 rounded-2xl shadow-2xl relative z-10" data-aos="zoom-in-up">
+            <h1 className="text-6xl font-bold mb-4 text-blue-600">Hi, I'm Syed Ayan</h1>
+            <p className="text-xl mb-8">Full Stack Java Developer | Java with AI Enthusiast & Integration | Creative Coder | Freelancer
+            </p>
+            <a href="#projects" className="btn-primary inline-block text-white font-semibold py-4 px-10 rounded-full">Explore My Work</a>
+          </div>
+        </section>
+      );
+    };
+
+    // About Component
+    const About = () => (
+      <section id="about" className="py-24 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <h2 className="text-4xl font-bold text-center mb-12" data-aos="fade-up">About Me</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+            <div data-aos="fade-right">
+              <p className="text-lg leading-relaxed">I'm a passionate Java full stack developer on a mission to create innovative and visually stunning web experiences. My goal is to blend creativity with code, building projects that stand out and make an impact.</p>
+            </div>
+            <div data-aos="fade-left">
+              <div className="space-y-8">
+                <div class="flex items-center group" data-aos="fade-up" data-aos-delay="100">
+                  <div class="w-20 h-20 bg-blue-600 text-white flex items-center justify-center rounded-full mr-4 transform group-hover:scale-110 transition">2020</div>
+                  <p>Graduated in Computer Science</p>
+                </div>
+                <div className="flex items-center group" data-aos="fade-up" data-aos-delay="200">
+                  <div className="w-20 h-20 bg-blue-600 text-white flex items-center justify-center rounded-full mr-4 transform group-hover:scale-110 transition">2021-23</div>
+                  <p>Full Stack Developer at Tech Corp</p>
+                </div>
+
+                <div className="flex items-center group" data-aos="fade-up" data-aos-delay="300">
+                  <div className="w-20 h-20 bg-blue-600 text-white flex items-center justify-center rounded-full mr-4 transform group-hover:scale-110 transition">Present</div>
+                  <p>Freelancing & Building AI-Powered Apps</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+
+    // Skills Component
+    const Skills = () => {
+      useEffect(() => {
+        const skillBars = document.querySelectorAll('.skill-bar');
+        skillBars.forEach(bar => {
+          gsap.to(bar, {
+            width: bar.style.width,
+            duration: 2.5,
+            ease: "power3.out",
+            scrollTrigger: {
+              trigger: bar,
+              start: "top 80%",
+            }
+          });
+        });
+      }, []);
+      return (
+        <section id="skills" className="py-24 bg-gradient-to-br from-blue-50 to-purple-50">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <h2 className="text-4xl font-bold text-center mb-12" data-aos="fade-up">My Skills</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+              <div data-aos="fade-up">
+                <p className="font-semibold mb-2">Java & Spring Boot</p>
+                <div className="bg-gray-200 rounded-full h-3">
+                  <div className="skill-bar w-0" style={{ width: '100%' }}></div>
+                </div>
+              </div>
+              <div data-aos="fade-up" data-aos-delay="100">
+                <p className="font-semibold mb-2">React & Tailwind CSS</p>
+                <div className="bg-gray-200 rounded-full h-3">
+                  <div className="skill-bar w-0" style={{ width: '90%' }}></div>
+                </div>
+              </div>
+              <div data-aos="fade-up" data-aos-delay="200">
+                <p className="font-semibold mb-2">AI & Data Science</p>
+                <div className="bg-gray-200 rounded-full h-3">
+                  <div className="skill-bar w-0" style={{ width: '85%' }}></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    };
+    // Projects Component
+    const Projects = () => (
+      <section id="projects" className="py-24 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <h2 className="text-4xl font-bold text-center mb-12" data-aos="fade-up">My Projects</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+
+            <div className="project-card bg-gray-100 p-8 rounded-2xl shadow-xl" data-aos="flip-left" data-aos-delay="100">
+              <h3 className="text-2xl font-semibold mb-4">E-Commerce Platform</h3>
+              <p className="mb-4">A responsive platform built with Spring Boot and React, featuring dynamic animations.</p>
+              <a href="https://github.com/syedayan-05/ShopEase-Ecommerce-App" className="btn-primary inline-block text-white py-3 px-6 rounded-full">View Project</a>
+            </div>
+
+          </div>
+        </div>
+      </section>
+    );
+
+
+    //Future Projects
+    //<div className="project-card bg-gray-100 p-8 rounded-2xl shadow-xl" data-aos="flip-left">
+    //<h3 className="text-2xl font-semibold mb-4">Sentiment Analysis Web App</h3>
+    //<p className="mb-4">A Java-based web app using Deeplearning4j to analyze user sentiments in real-time.</p>
+    //<a href="#" className="btn-primary inline-block text-white py-3 px-6 rounded-full">View Project</a>
+    //</div>
+    //----------------------------------------------------------------------------------------------------------------
+    //<div className="project-card bg-gray-100 p-8 rounded-2xl shadow-xl" data-aos="flip-left" data-aos-delay="200">
+    //        <h3 className="text-2xl font-semibold mb-4">AI-Powered Chatbot</h3>
+    //        <p className="mb-4">An interactive chatbot with natural language processing capabilities.</p>
+    //        <a href="#" className="btn-primary inline-block text-white py-3 px-6 rounded-full">View Project</a>
+    //</div> 
+
+    // Contact Component
+    // Contact Component
+    const Contact = () => {
+      const [sending, setSending] = React.useState(false);
+
+
+      const SERVICE_ID = "service_gm9bdyl";
+      const TEMPLATE_ID = "template_o2s70ax";
+      const PUBLIC_KEY = "nxsRs8n8uH9BnTqb8";
+
+      React.useEffect(() => {
+        if (window.emailjs) {
+          emailjs.init("nxsRs8n8uH9BnTqb8");
+        }
+      }, []);
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        setSending(true);
+        try {
+          await emailjs.sendForm(SERVICE_ID, TEMPLATE_ID, e.target);
+          alert("Message sent successfully!");
+          e.target.reset();
+        } catch (err) {
+          alert("Failed to send message: " + (err?.text || err?.message || "Unknown error"));
+        } finally {
+          setSending(false);
+        }
+      };
+
+      return (
+        <section id="contact" className="py-24 bg-gradient-to-r from-blue-600 to-purple-600 text-white parallax-bg" style={{ backgroundImage: "url('https://source.unsplash.com/random/1920x1080/?contact')" }}>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <h2 className="text-4xl font-bold text-center mb-12" data-aos="fade-up">Get in Touch</h2>
+            <form onSubmit={handleSubmit} className="max-w-lg mx-auto space-y-6" data-aos="fade-up" data-aos-delay="100">
+              <input name="name" type="text" placeholder="Your Name" required
+                className="w-full p-4 rounded-lg bg-white bg-opacity-20 border border-white focus:outline-none focus:border-blue-300 transition" />
+              <input name="email" type="email" placeholder="Your Email" required
+                className="w-full p-4 rounded-lg bg-white bg-opacity-20 border border-white focus:outline-none focus:border-blue-300 transition" />
+              <textarea name="message" placeholder="Your Message" required
+                className="w-full p-4 rounded-lg bg-white bg-opacity-20 border border-white focus:outline-none focus:border-blue-300 transition h-32"></textarea>
+
+              <button type="submit" disabled={sending}
+                className="btn-primary text-white font-semibold py-4 px-8 rounded-full w-full">
+                {sending ? "Sending..." : "Send Message"}
+              </button>
+            </form>
+          </div>
+        </section>
+      );
+    };
+
+    // Footer Component
+    const Footer = () => (
+      <footer className="bg-gray-800 text-white py-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+          <p>&copy; 2025 Syed Ayan. All rights reserved.</p>
+
+          <div className="mt-4 flex items-center justify-center gap-6">
+            <a href="https://linkedin.com/in/YOUR_USERNAME"
+              target="_blank" rel="noopener noreferrer" aria-label="LinkedIn"
+              className="hover:text-blue-400">
+              <i className="fa-brands fa-linkedin fa-xl"></i>
+            </a>
+
+            <a href="https://github.com/syedayan-05"
+              target="_blank" rel="noopener noreferrer" aria-label="GitHub"
+              className="hover:text-blue-400">
+              <i className="fa-brands fa-github fa-xl"></i>
+            </a>
+
+            <a href="mailto:syedayan4128@gmail.com"
+              aria-label="Email" className="hover:text-blue-400">
+              <i className="fa-solid fa-envelope fa-xl"></i>
+            </a>
+          </div>
+        </div>
+      </footer>
+
+    );
+
+    // Main App Component
+    const App = () => {
+      useEffect(() => {
+        AOS.init({
+          duration: 1200,
+          easing: 'ease-out-back',
+          once: false,
+        });
+        gsap.from(".btn-primary", {
+          y: 50,
+          opacity: 0,
+          stagger: 0.3,
+          duration: 1.2,
+          ease: "elastic.out(1, 0.5)",
+        });
+        gsap.utils.toArray('.parallax-bg').forEach(section => {
+          gsap.to(section, {
+            backgroundPosition: `50% ${window.innerHeight / 2}px`,
+            ease: "none",
+            scrollTrigger: {
+              trigger: section,
+              start: "top top",
+              end: "bottom top",
+              scrub: true,
+            }
+          });
+        });
+      }, []);
+      return (
+        <div>
+          <Preloader />
+          <CustomCursor />
+          <ThemeToggle />
+          <Navbar />
+          <Hero />
+          <About />
+          <Skills />
+          <Projects />
+          <Contact />
+          <Footer />
+        </div>
+      );
+    };
+
+    // Render App
+    ReactDOM.render(<App />, document.getElementById('root'));
+  </script>
+</body>
+
+</html>
